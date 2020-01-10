@@ -203,6 +203,10 @@ Known limitations:
    as well as the rate of growth/dedup if an attacker can look at the
    repository over time.
 
+ * The storage sees which parts of a pack file are read, and thus
+   where objects start and end. The S3 storage hides that by reading
+   whole blocks, see `downloadBlockSize` in `bup-s3`(5).
+
  * A client without a cache can't detect a rolled-back refs or config
    file.
 

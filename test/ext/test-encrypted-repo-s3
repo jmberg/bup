@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+
+export TEST_ENCRYPTED_MODE=s3
+. test/ext/test-encrypted-repo
