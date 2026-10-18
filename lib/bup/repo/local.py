@@ -1,4 +1,5 @@
 
+from binascii import hexlify
 import os
 from os.path import realpath
 from functools import partial
@@ -110,6 +111,11 @@ class LocalRepo(RepoProtocol):
 
     def notice_ref_changes(self):
         vfs.uncache_refs()
+
+    def delete_ref(self, refname, oldval=None):
+        self.finish_writing()
+        return git.delete_ref(refname, hexlify(oldval) if oldval else None,
+                              repo_dir=self.repo_dir)
 
     def cat(self, ref):
         return self._cp.get(ref)

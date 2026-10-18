@@ -72,7 +72,13 @@ class RepoProtocol:
         """Ensure that any ref changes are noticed.  They may not be
         unless this is called after changes (currently won't if
         they've been read before).
+        """
 
+    @notimplemented
+    def delete_ref(self, refname, oldval=None):
+        """
+        Delete the ref called 'refname'. If oldval is not None, atomically
+        check and delete it only if it currently matches that value.
         """
 
     @notimplemented
