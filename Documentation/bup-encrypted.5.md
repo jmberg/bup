@@ -99,8 +99,11 @@ The following configuration settings are supported:
 \[bup]
 : 
 
-type = Encrypted [mandatory]
-: This indicates the repository type is an encrypted repository.
+type = Encrypted2 or Encrypted [mandatory]
+: This indicates the repository type. `Encrypted2` is the post-quantum
+  format described in the ENCRYPTED2 section below. `Encrypted` is the
+  original format, which needs `libnacl`; it is kept so that existing
+  repositories can still be read.
 
 storage = ... [mandatory]
 : This indicates the type of storage to use. See `bup-storage`(5)
@@ -141,6 +144,8 @@ id = ... [mandatory]
   after this ID, below the XDG cache directory (`$XDG_CACHE_HOME/bup/remote`,
   or `~/.cache/bup/remote` if that is not set). Index files are cached
   there in order to avoid downloading them on each new backup run.
+  `Encrypted2` repositories use this ID only for the S3 storage cache; their
+  local cache directory is derived from the repository salt.
 
 Settings for the repository itself, such as compression or the blob
 size, are stored in the repository and are set with `bup config`,
@@ -149,9 +154,52 @@ using the `config://` URL of the configuration file:
     bup config -r config:///path/to/your/file.conf core.compression 5
     bup config -r config:///path/to/your/file.conf bup.split.files legacy:16
 
+# ENCRYPTED2
+
+`type = Encrypted2` repositories use only the python `cryptography`
+module (post-quantum: ML-KEM-1024 with P-384 for packs, ML-DSA-87
+with Ed25519 for the signed repo config, AES-256-GCM for content).
+The access configuration lists the keys as follows, with values in
+base64:
+
+writer:
+: `writekey`, `repokey`, `config-verify`, and `refkey = refname:key`
+  for the writer's own refs file. A writer can read the repo config
+  but can't change it.
+
+reader:
+: The writer settings plus `readkey` and `config-sign`. A reader also
+  lists one `refkey = prefix:refname:key` for each refs file it shows,
+  repeated. The prefix is the namespace used in listings: `bup ls`
+  shows `refs/heads/<prefix>/<name>` (or `refs/heads/<name>` for an
+  empty prefix). Prefixes must not overlap. A refname may appear as a
+  read entry at most once; it may also be the writer's own
+  `refname:key` entry, but only with the same key.
+
+Writers who must not read old backups should be given the configuration
+without `readkey` and `config-sign`; `bup genkey` marks which lines
+belong to which role.
+
+The repository config is stored in the repository, signed, and
+verified by every client. A missing or unverifiable config is an
+error. The local cache holds the last generation counter seen for
+each file, so a rolled-back file is refused by clients with a cache.
+
+Known limitations:
+
+ * Writers that share a repository share the repokey and can forge
+   objects. Use separate repositories for writers that do not trust
+   each other with the data.
+ * Anyone with a refkey can read and update that refs file, and
+   anyone with `config-sign` can change the repo config.
+ * File sizes are visible, so the number of objects can be estimated.
+ * A client without a cache can't detect a rolled-back refs or config
+   file.
+
 # REQUIREMENTS
 
-Encrypted repositories require the python `libnacl` module. The
+Encrypted2 repositories require the python `cryptography` module.
+Encrypted (v1) repositories require the python `libnacl` module. The
 `zstandard` module is optional, and is only needed if zstd
 compression is used.
 

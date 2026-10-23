@@ -5,12 +5,6 @@
 
 set -eo pipefail
 
-# TODO: is there WVSKIP? WVMSG doesn't seem to work.
-if ! bup-python -c "import libnacl" ; then
-	WVSTART skipping - libnacl not available
-	exit 0
-fi
-
 top="$(WVPASS pwd)" || exit $?
 tmpdir="$(WVPASS wvmktempdir)" || exit $?
 
@@ -72,22 +66,24 @@ if [ "$mode" = "s3" ] ; then
 [bup.s3]
 bucket = test-bucket-$$
 endpoint-url = http://127.0.0.1:$s3port
-accessKeyId = ${MINIO_ROOT_USER:-testing}
-secretAccessKey = ${MINIO_ROOT_PASSWORD:-testing}
+accessKeyId = testing
+secretAccessKey = testing
 region = huh
 EOF
 fi
 
-grep -v readkey < $tmpdir/repo.conf > $tmpdir/repow.conf
-grep -v writekey < $tmpdir/repo.conf > $tmpdir/repor.conf
+grep -v -e readkey -e config-sign < $tmpdir/repo.conf > $tmpdir/repow.conf
+cp $tmpdir/repo.conf $tmpdir/repor.conf
 
+# full/writer/reader config
+FREMOTE="config://$tmpdir/repo.conf"
 WREMOTE="config://$tmpdir/repow.conf"
 RREMOTE="config://$tmpdir/repor.conf"
 
-WVPASS bup init -r $WREMOTE
+WVPASS bup init -r $FREMOTE
 WVPASS bup ls -r $WREMOTE
 
-cachedir="$(ls -d $tmpdir/xdg/bup/remote/encrypted--* 2> /dev/null)"
+cachedir="$(ls -d $tmpdir/xdg/bup/remote/encrypted2--* 2> /dev/null)"
 WVPASS test -d "$cachedir"
 
 WVSTART write repo
@@ -117,19 +113,19 @@ for f in 1 50 100 150 200 ; do
 done
 
 WVSTART repo config
-WVPASS bup config -r $WREMOTE core.compression 5
+WVPASS bup config -r $FREMOTE core.compression 5
 WVPASS test "$(bup config -r $RREMOTE core.compression)" == "core.compression=5"
 WVPASS bup config -r $RREMOTE --list-keys | WVPASS grep -q core.compression
-WVFAIL bup config -r $WREMOTE bup.compressalgo bogus
+WVFAIL bup config -r $FREMOTE bup.compressalgo bogus
 # the stored config must survive dropping the local copy
 rm -f $cachedir/repo.conf
 WVPASS test "$(bup config -r $RREMOTE core.compression)" == "core.compression=5"
-WVPASS bup config -r $WREMOTE --unset core.compression
+WVPASS bup config -r $FREMOTE --unset core.compression
 WVFAIL bup config -r $RREMOTE core.compression
 
 # a fresh machine has no local cache dir; it must be created on demand
 (export XDG_CACHE_HOME=$tmpdir/xdg-fresh; WVPASS bup ls -r $RREMOTE)
-WVPASS test -d "$(ls -d $tmpdir/xdg-fresh/bup/remote/encrypted--* 2> /dev/null)"
+WVPASS test -d "$(ls -d $tmpdir/xdg-fresh/bup/remote/encrypted2--* 2> /dev/null)"
 
 WVSTART split/join
 for f in $(seq 10000) ; do echo $f$f$f$f$f >> $tmpdir/splitfile ; done
@@ -138,12 +134,12 @@ WVPASS bup join -r $RREMOTE split > $tmpdir/splitfile.out
 WVPASS cmp $tmpdir/splitfile $tmpdir/splitfile.out
 
 # bup.split.files is parsed by the encrypted container on every open
-WVPASS bup config -r $WREMOTE bup.split.files legacy:16
+WVPASS bup config -r $FREMOTE bup.split.files legacy:16
 WVPASS test "$(bup config -r $RREMOTE bup.split.files)" == "bup.split.files=legacy:16"
 WVPASS bup split -r $WREMOTE -n split16 $tmpdir/splitfile
 WVPASS bup join -r $RREMOTE split16 > $tmpdir/splitfile.out16
 WVPASS cmp $tmpdir/splitfile $tmpdir/splitfile.out16
-WVPASS bup config -r $WREMOTE --unset bup.split.files
+WVPASS bup config -r $FREMOTE --unset bup.split.files
 
 WVSTART idx caching
 # remove index files from cache
@@ -153,8 +149,8 @@ done
 WVPASS rm -f $cachedir/*.idx
 WVPASS bup join -r $RREMOTE split > $tmpdir/splitfile.out
 WVPASS cmp $tmpdir/splitfile $tmpdir/splitfile.out
-# cached *.idx files must be reconstructed (all, since we cannot
-# know which ones hold the objects we desired)
+# cached *.idx files must be reconstructed (all, since we
+# cannot know which ones hold the objects we desired)
 for f in $(ls $cachedir/*.idx | sort) ; do
 	sha1_after="$sha1_after $(sha1sum "$f")"
 done

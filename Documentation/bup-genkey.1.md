@@ -16,20 +16,25 @@ bup genkey
 
 The generated configuration is printed to standard output, and
 should be saved to a file, which is then used with `config://` URLs
-(see `bup-encrypted`(7)). It contains the `repokey`, `readkey` and
-`writekey` settings, as well as a randomly generated `bup.repo.id`
-which identifies the repository on this machine and names its local
-cache directory.
+(see `bup-encrypted`(5)). It is a single file for the owner of the
+repository, with comments marking which lines to give to writers
+and which to keep to readers only. It sets `type = Encrypted2`
+and contains the `writekey`, `repokey`, `refkey` (the writer's own
+refs file and key), `config-verify` and, for readers only, `readkey`
+and `config-sign`. It ends with a commented `refkey` template for
+adding read entries (see `bup-encrypted`(5)).
+
+Writers need the configuration without the `readkey` and
+`config-sign` lines.
 
 Keys are generated randomly and there's no way to influence this.
 
-Encrypted repositories require the python `libnacl` module to be
-installed; `bup genkey` fails without it.
+Encrypted2 repositories require the python `cryptography` module
+(tested with version 50.0.2); `bup genkey` fails without it.
 
 # SEE ALSO
 
-See `bup-encrypted`(7) for how to otherwise configure encrypted
-repositories.
+See `bup-encrypted`(5) for how to configure encrypted repositories.
 
 # BUP
 

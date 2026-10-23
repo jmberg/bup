@@ -476,6 +476,10 @@ class EncryptedRepo(ConfigRepo):
         if libnacl is None:
             raise Exception("Encrypted repositories require libnacl")
 
+        if self.access_config_get(b'bup.config-verify') is not None \
+           or self.access_config_get(b'bup.refkey') is not None:
+            raise ConfigError('this is an encrypted2 access config; use bup.type = Encrypted2')
+
         self.old = self.access_config_get(b'bup.storage') == b'AWS'
 
         repo_id = self.access_config_get(b'bup.repo.id')
