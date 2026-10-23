@@ -17,4 +17,5 @@ pkg install rdiff-backup || true
 pkgs='gmake git bash rsync curl par2cmdline readline duplicity'
 pkgs="$pkgs rsnapshot hs-pandoc graphviz"
 pkgs="$pkgs python312 py312-tornado py312-pytest py312-pytest-xdist"
+pkgs="$pkgs py312-cryptography"
 pkg install $pkgs
