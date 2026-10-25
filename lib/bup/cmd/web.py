@@ -4,6 +4,7 @@ from collections import ChainMap, namedtuple
 from urllib import parse
 from urllib.parse import urlencode
 import mimetypes, os, posixpath, signal, stat, sys, time, traceback, webbrowser
+import tempfile
 import asyncio
 
 from bup import options, vfs, xstat
@@ -416,7 +417,8 @@ async def async_main(argv):
     except AttributeError:
         sys.stdout = os.fdopen(sys.stdout.fileno(), 'w', 0)
 
-    with repo_for_location(loc) as repo:
+    with repo_for_location(loc) as repo, \
+         tempfile.TemporaryDirectory() as tmp:
         handlers = [(r"(?P<path>/.*)", BupRequestHandler,
                      {'repo': repo, 'human': opt.human_readable})]
         application = tornado.web.Application(handlers, **settings)
@@ -426,11 +428,14 @@ async def async_main(argv):
         if isinstance(address, InetAddress):
             sockets = tornado.netutil.bind_sockets(address.port, address.host)
             http_server.add_sockets(sockets)
-            urlstr = f'http://{address.host}:{address.port}'
+            urlstr = f'http://{address.host}:{address.port}/'
             print('Serving HTTP on', urlstr)
             if opt.browser:
                 async def open_browser():
-                    webbrowser.open(urlstr)
+                    fname = os.path.join(tmp, 'index.html')
+                    with open(fname, 'w', encoding='utf-8') as f:
+                        f.write(f'<head><meta http-equiv="refresh" content="0; url={urlstr}"></head>')
+                    webbrowser.open(f'file://{fname}')
                 asyncio.get_running_loop().create_task(open_browser())
         elif isinstance(address, UnixAddress):
             unix_socket = bind_unix_socket(address.path)
