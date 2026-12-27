@@ -1130,7 +1130,8 @@ if int(environ.get(b'BUP_TEST_LEVEL', b'0')) >= 11:
 
 categories = ('replace', 'universal', 'ff', 'append', 'pick_force', 'pick_noforce', 'new_tag', 'unnamed')
 
-@pytest.mark.parametrize("disposition,category", product(dispositions_to_test, categories))
+@pytest.mark.parametrize("disposition,category",
+                         tuple(product(dispositions_to_test, categories)))
 def test_get(tmpdir, disposition, category):
     chdir(tmpdir)
     try:
