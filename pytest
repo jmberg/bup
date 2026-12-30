@@ -29,13 +29,15 @@ try:
     if xdist_ver >= ['3', '2', '1']: # #884: Fixed hang in worksteal scheduler
         argv.extend(('--dist', 'worksteal'))
     argv.extend(sys.argv[1:])
-except ModuleNotFoundError: # delete all -n opts
+except ModuleNotFoundError: # delete all xdist opts
     i = 1
     while i < len(sys.argv):
         arg = sys.argv[i]
         if arg == '-n':
             i += 2
         elif arg.startswith('-n'):
+            i += 1
+        elif arg.startswith('--maxschedchunk'):
             i += 1
         else:
             argv.append(sys.argv[i])

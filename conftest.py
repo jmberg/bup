@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import defaultdict
 
 sys.path[:0] = ['lib']
 
@@ -122,3 +123,42 @@ def tmpdir(request):
     else:
         subprocess.call(['chmod', '-R', 'u+rwX', tmpdir])
         subprocess.call(['rm', '-rf', tmpdir])
+
+
+_TEST_DURATIONS = "bup_test_durations"
+_test_durations = defaultdict(float)
+
+def pytest_collection_modifyitems(config, items):
+    cache = getattr(config, "cache", {})
+    durations = cache.get(_TEST_DURATIONS, {})
+
+    # if we don't know yet, mark get tests as infinitely slow,
+    # others as just really slow
+    def default_time(name):
+        if name.startswith('test/ext/test_get.py'):
+            return float('inf')
+        return 10000.0
+    items.sort(key=lambda i: -durations.get(i.nodeid, default_time(i.nodeid)))
+
+    # pair slow and fast tests so they don't all go to one worker
+    # (xdist apparently insists on giving each worker at least two
+    # at the start, despite --maxschedchunk=1)
+    n = getattr(config, "workerinput", {}).get("workercount", 0)
+    # we have plenty of tests, but make it not crash with more
+    # workers than half the tests
+    if n and len(items) >= 2 * n:
+        slow, rest, fast = items[:n], items[n:-n], items[-n:]
+        items[:] = [t for pair in zip(slow, fast) for t in pair] + rest
+
+def pytest_runtest_logreport(report):
+    _test_durations[report.nodeid] += report.duration
+
+def pytest_sessionfinish(session):
+    config = session.config
+    # (if we get the default {} here nothing is cached)
+    cache = getattr(config, "cache", {})
+    # workerinput marks the workers, write only from main process
+    if not hasattr(config, "workerinput"):
+        cache.set(_TEST_DURATIONS,
+                  {**cache.get(_TEST_DURATIONS, {}),
+                   **_test_durations})

@@ -332,7 +332,7 @@ test/tmp:
 parallel_opt = $(lastword $(filter -j%,$(MAKEFLAGS)))
 get_parallel_n = $(patsubst -j%,%,$(parallel_opt))
 maybe_specific_n = $(if $(filter -j%,$(parallel_opt)),-n$(get_parallel_n))
-xdist_opt = $(if $(filter -j,$(parallel_opt)),-nauto,$(maybe_specific_n))
+xdist_opt = $(if $(filter -j,$(parallel_opt)),-nauto,$(maybe_specific_n)) --maxschedchunk=1
 
 # lint targets depend on $(bup_deps) for extension-pkg-allow-list
 
