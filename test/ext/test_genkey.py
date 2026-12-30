@@ -1,6 +1,4 @@
 
-import os
-
 import pytest
 
 from buptest import exo
@@ -22,35 +20,27 @@ def _writer_copy(config):
                     if not any(word in line for word in drop))
 
 
-def _load(tmpdir, config):
-    path = os.path.join(tmpdir, b'access.conf')
-    with open(path, 'wb') as f:
-        f.write(config)
-    os.chmod(path, 0o600)
-    return encrypted.load_access_config(path)
-
-
-def test_genkey_output_loads_as_reader_config(tmpdir):
-    cfg = _load(tmpdir, _generate())
+def test_genkey_output_loads_as_reader_config():
+    cfg = encrypted.load_access_config(_generate())
     assert cfg.readkey is not None
     assert cfg.config_sign is not None
     assert cfg.write_ref is not None
     assert cfg.read_refs == ()
 
 
-def test_writer_copy_loads_as_writer_config(tmpdir):
+def test_writer_copy_loads_as_writer_config():
     config = _generate()
-    cfg = _load(tmpdir, _writer_copy(config))
+    cfg = encrypted.load_access_config(_writer_copy(config))
     assert cfg.readkey is None
     assert cfg.config_sign is None
     assert cfg.read_refs == ()
     assert cfg.write_ref.refname == _writer_refname(config)
 
 
-def test_placeholder_filled_in_adds_read_entry(tmpdir):
+def test_placeholder_filled_in_adds_read_entry():
     config = _generate()
     filled = config.replace(b'# refkey = PREFIX:', b'refkey = team/a:')
-    cfg = _load(tmpdir, filled)
+    cfg = encrypted.load_access_config(filled)
     assert [entry.prefix for entry in cfg.read_refs] == [b'team/a']
     assert cfg.read_refs[0].refname == cfg.write_ref.refname
     assert cfg.read_refs[0].refkey == cfg.write_ref.refkey

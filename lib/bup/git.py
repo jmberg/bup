@@ -86,20 +86,22 @@ def parse_git_int(v):
     raise ConfigError(f'unrecognized --type int value {path_msg(v)}')
 
 
-def git_config_get(path, option, *, opttype=None):
-    """Return the git config value for path.  Return None if the path
-    does not exist.  Return an integer for int, boolean for bool, and
-    bytes otherwise.  This is stricter than git in that any
+def git_config_get(path, option, *, opttype=None, input=None):
+    """Return the git config value for path or input (bytes)
+    when path is b'-'. Return None if the path does not exist.
+    Return an integer for int, boolean for bool, and bytes
+    otherwise.  This is stricter than git in that any
     opttype='bool' values must be 0, 1, true or false.
 
     """
     assert opttype in ('bool', 'int', None)
+    assert (path == b'-') != (input is None), "path XOR input required"
     # We don't use --type int/bool because git doesn't currently
     # provide a way to distinguish a bad value from other errors, and
     # for bool, we're stricter than git.
     cmd = [b'git', b'config', b'--file', path, b'--null']
     cmd.extend([b'--get', option])
-    cp = subprocess.run(cmd, stdout=PIPE)
+    cp = subprocess.run(cmd, input=input, stdout=PIPE)
     # with --null, git writes out a trailing \0 after the value
     r = cp.stdout[:-1]
     rc = cp.returncode
@@ -123,16 +125,16 @@ def git_config_get(path, option, *, opttype=None):
     raise GitError(f'unexpected exit {rc} for {cmd_msg(cmd)}')
 
 
-def git_config_get_all(path, option):
+def git_config_get_all(path, option, *, input=None):
     """Return a list of all the values for option in the git config
-    file at path, in file order.  Return an empty list if the option
-    or the file does not exist.
+    file at path (or from input, if that's b'-'), in file order.
+    Return an empty list if the option or the file does not exist.
 
     Currently only strings are supported.
     """
     cmd = [b'git', b'config', b'--file', path, b'--null',
            b'--get-all', option]
-    cp = subprocess.run(cmd, stdout=PIPE)
+    cp = subprocess.run(cmd, input=input, stdout=PIPE)
     rc = cp.returncode
     if rc == 0:
         return cp.stdout.split(b'\0')[:-1]

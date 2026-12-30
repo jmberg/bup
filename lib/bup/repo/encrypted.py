@@ -163,7 +163,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from bup import git, vfs
 from bup.config import ConfigError
 from bup.helpers import format_filesize, mkdirp
-from bup.io import ProgressBar, path_msg
+from bup.io import ProgressBar
 from bup.path import index_cache
 from bup.repo import ConfigRepo
 from bup.repo.base import _make_base
@@ -590,10 +590,8 @@ def parse_access_config(get_all):
                         readkey, config_sign, read_refs)
 
 
-def load_access_config(path):
-    if os.stat(path).st_mode & 0o077:
-        raise ConfigError(f'{path_msg(path)} must not be accessible by group/others (chmod 600)')
-    return parse_access_config(lambda option: git.git_config_get_all(path, option))
+def load_access_config(data):
+    return parse_access_config(lambda option: git.git_config_get_all(b'-', option, input=data))
 
 
 class DecryptError(Exception):
@@ -858,8 +856,8 @@ def _write_file(storage, name, kind, file_type, salt, body, **keys):
 
 
 class EncryptedRepo(ConfigRepo):
-    def __init__(self, cfg_file, create=None):
-        super().__init__(cfg_file)
+    def __init__(self, cfg_data, create=None):
+        super().__init__(cfg_data)
         self.storage = None
         self.data_writer = None
         self.meta_writer = None
@@ -871,7 +869,7 @@ class EncryptedRepo(ConfigRepo):
         self._pack_readers = {}
         self.closed = True
 
-        self.access = load_access_config(cfg_file)
+        self.access = load_access_config(cfg_data)
         for entry in self._entries():
             if entry.refname == CONFIG_NAME or \
                entry.refname.startswith((b'pack-', b'_tmp_')):

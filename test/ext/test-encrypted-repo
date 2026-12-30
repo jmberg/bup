@@ -175,3 +175,10 @@ WVPASS bup midx $MIDX_HASH -f -d $cachedir/
     git show-index < $idx | cut -d' ' -f2
   done
 ) | WVPASS bup-python -c 'import sys ; l = sys.stdin.readlines() ; assert sorted(list(set(l))) == sorted(l)'
+
+WVSTART encrypted repo config
+export BUP_CONFIG_PASSWORD=asdfasdfasdf
+WVPASS bup encrypt-config "$tmpdir/repo.conf" "$tmpdir/repo.conf.enc"
+chmod 0600 "$tmpdir/repo.conf.enc"
+WVPASS bup join -r config://$tmpdir/repo.conf.enc split16 > $tmpdir/splitfile.out16
+WVPASS cmp $tmpdir/splitfile $tmpdir/splitfile.out16

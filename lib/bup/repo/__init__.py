@@ -1,7 +1,9 @@
+import os
 
 from importlib import import_module
 from os import environb as environ
 from typing import Callable, NoReturn
+from getpass import getpass
 
 from bup import client, git
 from bup.compat import argv_bytes
@@ -12,6 +14,11 @@ from bup.repo.base import RepoProtocol
 from bup.repo.local import LocalRepo
 from bup.repo.remote import RemoteRepo
 from bup.url import URL, parse_path_oriented_url
+from bup.config import ConfigError, ENCRYPTED_CONFIG_MAGIC
+try:
+    from bup import enc
+except ImportError:
+    enc = None
 
 
 public_schemes = frozenset([b'file', b'ssh', b'bup', b'config'])
@@ -23,13 +30,16 @@ class ConfigRepo(RepoProtocol):
     bup.repo.<type> module containing a <Type>Repo class derived from
     ConfigRepo, which is then constructed with the config file path.
 
+    The config file can be encrypted with a password using the bup.enc
+    module, this is handled by _make_config_repo() below.
     """
-    def __init__(self, cfg_file):
-        self.cfg_file = cfg_file
+    # pylint: disable-next=unused-argument
+    def __init__(self, cfg_data, create=None):
+        self.cfg_data = cfg_data
 
     def access_config_get(self, name, opttype=None):
         assert isinstance(name, bytes)
-        return git.git_config_get(self.cfg_file, name, opttype=opttype)
+        return git.git_config_get(b'-', name, opttype=opttype, input=self.cfg_data)
 
 
 def _make_config_repo(url, create=None, **kwargs):
@@ -38,8 +48,21 @@ def _make_config_repo(url, create=None, **kwargs):
             raise Exception(f'{arg} is not supported for config:// repositories')
     if url.host or url.port is not None or url.user or not url.path:
         raise Exception('Must use "config:///path/to/file.conf"!')
+
     cfg_file = url.path
-    repo_type = git.git_config_get(cfg_file, b'bup.type')
+
+    # FIXME: should this be here?
+    if os.stat(cfg_file).st_mode & 0o077:
+        raise ConfigError(f'{pm(cfg_file)} must not be accessible by group/others (chmod 600)')
+
+    with open(cfg_file, 'rb') as cfg_f:
+        cfg_data = cfg_f.read()
+        if cfg_data.startswith(ENCRYPTED_CONFIG_MAGIC):
+            if enc is None:
+                raise Exception('Cannot open encrypted configs, check crypto packages')
+            cfg_data = enc.decrypt_config(cfg_data)
+
+    repo_type = git.git_config_get(b'-', b'bup.type', input=cfg_data)
     if repo_type is None:
         raise Exception(f'{pm(cfg_file)} must set bup.type')
     repo_type = repo_type.decode('ascii')
@@ -55,7 +78,7 @@ def _make_config_repo(url, create=None, **kwargs):
     cls = getattr(module, repo_type + 'Repo', None)
     if cls is None:
         raise Exception(f"Invalid repo type '{repo_type}'")
-    ret = cls(cfg_file, create=create)
+    ret = cls(cfg_data, create=create)
     assert isinstance(ret, ConfigRepo)
     return ret
 

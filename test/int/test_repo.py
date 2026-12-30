@@ -45,9 +45,14 @@ def test_config_repo_dispatch(tmpdir):
     def die(msg):
         raise Exception(msg)
     def url_for(name):
+        try:
+            os.chmod(tmpdir + b'/' + name, 0o600)
+        except FileNotFoundError:
+            pass
         return parse_repo_url_arg('-d', b'config://' + tmpdir + b'/' + name, die)
 
-    with pytest.raises(Exception, match='must set bup.type'):
+    # FIXME: should we have another better error
+    with pytest.raises(FileNotFoundError):
         repo_for_url(url_for(b'none.conf'))
 
     with open(os.path.join(tmpdir, b'none.conf'), 'wb') as f:

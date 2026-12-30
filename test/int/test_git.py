@@ -2,6 +2,7 @@
 from binascii import hexlify, unhexlify
 from functools import partial
 from time import localtime
+from textwrap import dedent
 import struct, os
 import pytest
 
@@ -574,3 +575,12 @@ def test_config(tmpdir):
     git.check_repo_or_die(git_dir)
     exc(b'git', b'--git-dir', git_dir, b'config', b'bup.foo', b'yep')
     assert b'yep' == git.git_config_get(git.repo_config_file(git_dir), b'bup.foo')
+
+
+def test_config_stdin():
+    config = dedent('''
+    [bup "repo"]
+        id = foo
+        # comment
+    ''').encode('utf-8')
+    assert git.git_config_get(b'-', b'bup.repo.id', input=config) == b'foo'

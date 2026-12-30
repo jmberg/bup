@@ -3,6 +3,9 @@ from bup.io import path_msg as pm
 from bup.url import URL, parse_path_oriented_url
 
 
+ENCRYPTED_CONFIG_MAGIC = b'BUP-ENCRYPTED-ACCESS-CONFIG:'
+
+
 class ConfigError(Exception):
     pass
 

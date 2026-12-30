@@ -19,28 +19,22 @@ from libnacl import public, secret
 def enc_cfg(tmpdir):
     pair = public.SecretKey()
     box = secret.SecretBox()
-    cfg = os.path.join(tmpdir, b'enc.conf')
-    with open(cfg, 'wb') as f:
-        f.write(b'[bup]\n'
-                b'\ttype = LegacyEncrypted\n'
-                b'\tstorage = File\n'
-                b'\tpath = %s\n'
-                b'\trepokey = %s\n'
-                b'\treadkey = %s\n'
-                b'\twritekey = %s\n'
-                b'[bup "repo"]\n'
-                b'\tid = testrepoid\n'
-                 % (os.path.join(tmpdir, b'repo'),
-                    box.hex_sk(), pair.hex_sk(), pair.hex_pk()))
-    return cfg
+    return (b'[bup]\n'
+            b'\ttype = LegacyEncrypted\n'
+            b'\tstorage = File\n'
+            b'\tpath = %s\n'
+            b'\trepokey = %s\n'
+            b'\treadkey = %s\n'
+            b'\twritekey = %s\n'
+            b'[bup "repo"]\n'
+            b'\tid = testrepoid\n'
+             % (os.path.join(tmpdir, b'repo'),
+                box.hex_sk(), pair.hex_sk(), pair.hex_pk()))
 
 
 def test_encrypted_container(tmpdir):
-    cfg = os.path.join(tmpdir, b'store.conf')
-    with open(cfg, 'wb') as f:
-        f.write(b'[bup]\n\tstorage = File\n\tpath = %s\n'
-                % os.path.join(tmpdir, b'repo'))
-    store = get_storage(ConfigRepo(cfg_file=cfg), create=True)
+    cfg = b'[bup]\n\tstorage = File\n\tpath = %s\n' % os.path.join(tmpdir, b'repo')
+    store = get_storage(ConfigRepo(cfg), create=True)
     secretkey = libnacl.public.SecretKey()
 
     # the container wants a repo class, currently only to know the

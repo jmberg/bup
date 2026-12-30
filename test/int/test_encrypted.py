@@ -10,6 +10,8 @@ import pytest
 
 from bup import git
 from bup.cmd import genkey
+from bup.url import URL
+from bup.repo import repo_for_url
 try:
     # ImportError here is cryptography not supporting PQC
     from bup.repo import encrypted
@@ -35,15 +37,10 @@ def _writer_config(config):
     return ''.join(keep)
 
 
-def _write_cfg(tmpdir, config, name=b'enc.conf'):
-    path = os.path.join(tmpdir, name)
+def _fill_cfg(tmpdir, config):
     repo = os.path.join(tmpdir, b'repo')
     config = config.encode('utf-8')
-    config = config.replace(b'[bup]\n', b'[bup]\n  storage = File\n  path = %s\n' % repo, 1)
-    with open(path, 'wb') as f:
-        f.write(config)
-    os.chmod(path, 0o600)
-    return path
+    return config.replace(b'[bup]\n', b'[bup]\n  storage = File\n  path = %s\n' % repo, 1)
 
 
 @pytest.fixture(name='config')
@@ -53,15 +50,18 @@ def config_fixture():
 
 @pytest.mark.parametrize('mode', [0o640, 0o604, 0o610])
 def test_config_accessible_by_others_is_refused(tmpdir, config, mode):
-    cfg = _write_cfg(tmpdir, config)
+    config = _fill_cfg(tmpdir, config)
+    cfg = os.path.join(tmpdir, b'repo.conf')
+    with open(cfg, 'wb') as f:
+        f.write(config)
     os.chmod(cfg, mode)
     with pytest.raises(ConfigError):
-        EncryptedRepo(cfg, create={})
+        repo_for_url(URL(scheme=b'config', path=cfg), create={})
     assert not os.path.exists(os.path.join(tmpdir, b'repo'))
 
 
 def test_create_then_reopen(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}):
         pass
     with EncryptedRepo(cfg):
@@ -69,7 +69,7 @@ def test_create_then_reopen(tmpdir, config):
 
 
 def test_objects_round_trip_across_reopen(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         sha = repo.write_data(b'hello world')
 
@@ -83,11 +83,11 @@ def test_objects_round_trip_across_reopen(tmpdir, config):
 def test_missing_config_is_an_error(tmpdir, config):
     os.mkdir(os.path.join(tmpdir, b'repo'))
     with pytest.raises(ConfigError):
-        EncryptedRepo(_write_cfg(tmpdir, config))
+        EncryptedRepo(_fill_cfg(tmpdir, config))
 
 
 def test_create_refuses_an_existing_config(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}):
         pass
     with pytest.raises(ConfigError):
@@ -96,27 +96,26 @@ def test_create_refuses_an_existing_config(tmpdir, config):
 
 
 def test_wrong_repokey_is_refused(tmpdir, config):
-    with EncryptedRepo(_write_cfg(tmpdir, config), create={}):
+    with EncryptedRepo(_fill_cfg(tmpdir, config), create={}):
         pass
-    other = _write_cfg(tmpdir, _generate(), name=b'other.conf')
+    other = _fill_cfg(tmpdir, _generate())
     with pytest.raises(ConfigError):
         EncryptedRepo(other)
 
 
 def test_writer_cannot_write_config(tmpdir, config):
-    with EncryptedRepo(_write_cfg(tmpdir, config), create={}):
+    with EncryptedRepo(_fill_cfg(tmpdir, config), create={}):
         pass
-    with EncryptedRepo(_write_cfg(tmpdir, _writer_config(config),
-                                  name=b'w.conf')) as writer:
+    with EncryptedRepo(_fill_cfg(tmpdir, _writer_config(config))) as writer:
         with pytest.raises(ConfigError):
             writer.config_write(b'pack.compression', b'3')
 
 
 def test_writer_can_write_but_not_read(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}):
         pass
-    writer_cfg = _write_cfg(tmpdir, _writer_config(config), name=b'w.conf')
+    writer_cfg = _fill_cfg(tmpdir, _writer_config(config))
     with EncryptedRepo(writer_cfg) as repo:
         sha = repo.write_data(b'from a writer')
         repo.finish_writing()
@@ -125,14 +124,14 @@ def test_writer_can_write_but_not_read(tmpdir, config):
 
 
 def test_internal_config_is_reserved(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         with pytest.raises(ConfigError):
             repo.config_write(b'bup._encrypted.salt', b'00')
 
 
 def test_config_rollback_is_refused(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}):
         pass
     config_file = os.path.join(tmpdir, b'repo', b'config')
@@ -150,7 +149,7 @@ def test_config_rollback_is_refused(tmpdir, config):
 
 
 def test_config_write_refuses_config_rollback(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}):
         pass
     config_file = os.path.join(tmpdir, b'repo', b'config')
@@ -184,7 +183,7 @@ def _refkey_of(config):
 
 
 def test_deleted_refs_file_is_refused(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         sha = repo.write_data(b'x')
         repo.update_ref(b'refs/heads/main', sha, None)
@@ -201,7 +200,7 @@ def test_deleted_refs_file_is_refused(tmpdir, config):
 
 
 def test_commit_tree_blob_round_trip(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         blob = repo.write_data(b'some data')
         tree = repo.write_tree([(0o100644, b'f', blob)])
@@ -219,7 +218,7 @@ def test_commit_tree_blob_round_trip(tmpdir, config):
 
 
 def test_pack_walks_without_idx(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         shas = {repo.write_data(b'one'), repo.write_data(b'two')}
         repo.finish_writing()
@@ -234,7 +233,7 @@ def test_pack_walks_without_idx(tmpdir, config):
 
 
 def test_idx_is_refetched_when_cache_is_empty(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         sha = repo.write_data(b'cached elsewhere')
         repo.finish_writing()
@@ -255,19 +254,19 @@ def _stored_pack(tmpdir):
 
 
 def test_missing_pack_is_detected(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         sha = repo.write_data(b'gone')
     os.unlink(_stored_pack(tmpdir))
 
-    writer_cfg = _write_cfg(tmpdir, _writer_config(config), name=b'w.conf')
+    writer_cfg = _fill_cfg(tmpdir, _writer_config(config))
     with EncryptedRepo(writer_cfg) as repo:
         with pytest.raises(git.GitError):
             repo.exists(sha)
 
 
 def test_bad_pack_size_is_detected(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         sha = repo.write_data(b'changed')
     with open(_stored_pack(tmpdir), 'ab') as f:
@@ -279,7 +278,7 @@ def test_bad_pack_size_is_detected(tmpdir, config):
 
 
 def test_pack_size_is_refetched_when_not_cached(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         sha = repo.write_data(b'cached elsewhere')
         cachedir = repo.cachedir
@@ -295,11 +294,10 @@ def test_pack_size_is_refetched_when_not_cached(tmpdir, config):
 
 
 def test_writer_data_is_readable_by_reader(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}):
         pass
-    with EncryptedRepo(_write_cfg(tmpdir, _writer_config(config),
-                                   name=b'w.conf')) as writer:
+    with EncryptedRepo(_fill_cfg(tmpdir, _writer_config(config))) as writer:
         sha = writer.write_data(b'from a writer')
         writer.finish_writing()
 
@@ -309,7 +307,7 @@ def test_writer_data_is_readable_by_reader(tmpdir, config):
 
 
 def test_ref_create_read_delete(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         sha = repo.write_data(b'x')
         repo.update_ref(b'refs/heads/main', sha, None)
@@ -322,7 +320,7 @@ def test_ref_create_read_delete(tmpdir, config):
 
 
 def test_ref_update_checks_old_value(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}) as repo:
         first = repo.write_data(b'first')
         second = repo.write_data(b'second')
@@ -333,11 +331,10 @@ def test_ref_update_checks_old_value(tmpdir, config):
 
 
 def test_writer_refs_are_visible_to_reader(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}):
         pass
-    with EncryptedRepo(_write_cfg(tmpdir, _writer_config(config),
-                                   name=b'w.conf')) as writer:
+    with EncryptedRepo(_fill_cfg(tmpdir, _writer_config(config))) as writer:
         sha = writer.write_data(b'tip')
         writer.finish_writing()
         writer.update_ref(b'refs/heads/from-writer', sha, None)
@@ -347,11 +344,10 @@ def test_writer_refs_are_visible_to_reader(tmpdir, config):
 
 
 def test_writer_can_read_its_own_refs(tmpdir, config):
-    cfg = _write_cfg(tmpdir, config)
+    cfg = _fill_cfg(tmpdir, config)
     with EncryptedRepo(cfg, create={}):
         pass
-    with EncryptedRepo(_write_cfg(tmpdir, _writer_config(config),
-                                  name=b'w.conf')) as writer:
+    with EncryptedRepo(_fill_cfg(tmpdir, _writer_config(config))) as writer:
         sha = writer.write_data(b'tip')
         writer.finish_writing()
         writer.update_ref(b'refs/heads/main', sha, None)
@@ -362,7 +358,7 @@ def test_prefixed_read_entry_shows_under_prefix(tmpdir, config):
     refname, key = _refkey_of(config)
     alt = config.replace('[bup]\n', '[bup]\n', 1)
     alt += f'  refkey = alice:{refname}:{key}\n'
-    cfg = _write_cfg(tmpdir, alt)
+    cfg = _fill_cfg(tmpdir, alt)
     with EncryptedRepo(cfg, create={}) as repo:
         sha = repo.write_data(b'alice tip')
         repo.update_ref(b'refs/heads/alice/topic', sha, None)
